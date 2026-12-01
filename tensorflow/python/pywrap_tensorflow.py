@@ -46,16 +46,53 @@ if os.name == 'nt' and hasattr(os, 'add_dll_directory'):
   for _dir in os.environ.get('TF_CUDA_DLL_DIRECTORIES', '').split(os.pathsep):
     if _dir:
       _win_dll_candidates.append(_dir)
-  for _var in ('LOCAL_CUDA_PATH', 'CUDA_PATH', 'CUDA_TOOLKIT_PATH'):
+  for _var in ('LOCAL_CUDA_PATH',):
     _root = os.environ.get(_var, '')
     if _root:
       _win_dll_candidates.extend([
           os.path.join(_root, 'bin', 'x64'),
           os.path.join(_root, 'bin'),
           os.path.join(_root, 'lib', 'x64'),
+          os.path.join(_root, 'lib'),
           os.path.join(_root, 'extras', 'CUPTI', 'lib64'),
       ])
-  for _var in ('LOCAL_CUDNN_PATH', 'CUDNN_PATH'):
+  for _var in ('LOCAL_CUDNN_PATH',):
+    _root = os.environ.get(_var, '')
+    if _root:
+      _win_dll_candidates.extend([
+          os.path.join(_root, 'bin', 'x64'),
+          *sorted(
+              glob.glob(os.path.join(_root, 'bin', '*', 'x64')),
+              reverse=True,
+          ),
+          os.path.join(_root, 'bin'),
+          os.path.join(_root, 'lib', 'x64'),
+      ])
+  # Pip-installed NVIDIA CUDA/cuDNN wheels (e.g., `pip install tensorflow[and-cuda]`)
+  # unpack into `<site-packages>/nvidia/cu13/bin/x86_64`, `nvidia/cudnn/bin`, etc.
+  _site_packages = os.path.dirname(
+      os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+  )
+  _nvidia_root = os.path.join(_site_packages, 'nvidia')
+  if os.path.isdir(_nvidia_root):
+    _win_dll_candidates.extend([
+        os.path.join(_nvidia_root, 'cu13', 'bin', 'x86_64'),
+        os.path.join(_nvidia_root, 'cu13', 'bin'),
+        os.path.join(_nvidia_root, 'cudnn', 'bin'),
+        *sorted(glob.glob(os.path.join(_nvidia_root, '*', 'bin', 'x86_64'))),
+        *sorted(glob.glob(os.path.join(_nvidia_root, '*', 'bin'))),
+    ])
+  for _var in ('CUDA_PATH', 'CUDA_TOOLKIT_PATH'):
+    _root = os.environ.get(_var, '')
+    if _root:
+      _win_dll_candidates.extend([
+          os.path.join(_root, 'bin', 'x64'),
+          os.path.join(_root, 'bin'),
+          os.path.join(_root, 'lib', 'x64'),
+          os.path.join(_root, 'lib'),
+          os.path.join(_root, 'extras', 'CUPTI', 'lib64'),
+      ])
+  for _var in ('CUDNN_PATH',):
     _root = os.environ.get(_var, '')
     if _root:
       _win_dll_candidates.extend([

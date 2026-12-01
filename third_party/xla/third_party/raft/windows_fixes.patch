@@ -249,3 +249,15 @@ diff --git a/cpp/include/raft/util/device_atomics.cuh b/cpp/include/raft/util/de
  
  template <typename T>
  struct genericAtomicOperationImpl<T, DeviceAnd, 8> {
+diff --git a/cpp/include/raft/core/resource/custom_resource.hpp b/cpp/include/raft/core/resource/custom_resource.hpp
+--- a/cpp/include/raft/core/resource/custom_resource.hpp
++++ b/cpp/include/raft/core/resource/custom_resource.hpp
+@@ -83,7 +83,7 @@
+   if (!res.has_resource_factory(resource_type::CUSTOM)) {
+     res.add_resource_factory(std::make_shared<custom_resource_factory>());
+   }
+-  return res.get_resource<custom_resource>(resource_type::CUSTOM)->load<ResourceT>();
++  return res.get_resource<custom_resource>(resource_type::CUSTOM)->template load<ResourceT>();
+ };
+ 
+ /**

@@ -388,12 +388,26 @@ def _create_windows_local_tree(repository_ctx, local_path):
             "%s/extras/CUPTI/include" % root,
             "%s/include" % root,
         ])
-        lib_path = _first_existing_path(repository_ctx, [
+        cupti_lib_candidates = [
             "%s/extras/CUPTI/lib64" % root,
             "%s/lib/x64" % root,
             "%s/lib" % root,
-        ])
+        ]
+        lib_path = ""
+        for cand in cupti_lib_candidates:
+            if _path_exists(repository_ctx, "%s/cupti.lib" % cand):
+                lib_path = cand
+                break
+        if not lib_path:
+            lib_path = _first_existing_path(repository_ctx, cupti_lib_candidates)
         bin_path = lib_path
+        for cand in [lib_path, "%s/bin/x64" % root, "%s/bin" % root] + cupti_lib_candidates:
+            if not cand or not _path_exists(repository_ctx, cand):
+                continue
+            cand_entries = repository_ctx.path(cand).readdir()
+            if any([e.basename.lower().startswith("cupti64_") and e.basename.lower().endswith(".dll") for e in cand_entries]):
+                bin_path = cand
+                break
     elif repo_name == "cuda_cudnn":
         include_path = _find_cudnn_windows_subdir(
             repository_ctx,
@@ -504,7 +518,7 @@ def _windows_cc_import(
     lines.append(")")
     return "\n".join(lines)
 
-def _windows_cc_library(name, deps = [], hdrs = [], visibility = "[\"//visibility:public\"]"):
+def _windows_cc_library(name, deps = [], hdrs = [], linkopts = [], visibility = "[\"//visibility:public\"]"):
     lines = [
         "cc_library(",
         "    name = \"%s\"," % name,
@@ -513,6 +527,8 @@ def _windows_cc_library(name, deps = [], hdrs = [], visibility = "[\"//visibilit
         lines.append("    hdrs = %s," % _quote_list(hdrs))
     if deps:
         lines.append("    deps = %s," % _quote_list(deps))
+    if linkopts:
+        lines.append("    linkopts = %s," % _quote_list(linkopts))
     lines.append("    visibility = %s," % visibility)
     lines.append(")")
     return "\n".join(lines)
@@ -685,13 +701,21 @@ alias(
             "cupti.lib",
             "cupti64_",
         )
+        cupti_dll_basename = shared_library.split("/")[-1]
         lines += [
             _windows_cc_import(
                 "cupti_shared_library",
                 interface_library = interface_library,
                 shared_library = shared_library,
             ),
-            _windows_cc_library("cupti", deps = [":cupti_shared_library"]),
+            _windows_cc_library(
+                "cupti",
+                deps = [":cupti_shared_library"],
+                linkopts = [
+                    "/DELAYLOAD:" + cupti_dll_basename,
+                    "/DEFAULTLIB:delayimp.lib",
+                ],
+            ),
             _windows_headers(
                 ["include/**"],
                 include_prefix = "third_party/gpus/cuda/extras/CUPTI/include",
@@ -777,11 +801,11 @@ cc_library(
         lines += [
             "exports_files([\"bin/nvcc\", \"bin/nvcc.exe\"])",
             "filegroup(name = \"nvvm\", srcs = [\"nvvm/libdevice/libdevice.10.bc\"], visibility = [\"//visibility:public\"])",
-            "filegroup(name = \"nvdisasm\", srcs = [\"bin/nvdisasm\"], visibility = [\"//visibility:public\"])",
-            "filegroup(name = \"nvlink\", srcs = [\"bin/nvlink\"], visibility = [\"//visibility:public\"])",
-            "filegroup(name = \"fatbinary\", srcs = [\"bin/fatbinary\"], visibility = [\"//visibility:public\"])",
-            "filegroup(name = \"bin2c\", srcs = [\"bin/bin2c\"], visibility = [\"//visibility:public\"])",
-            "filegroup(name = \"ptxas\", srcs = [\"bin/ptxas\"], visibility = [\"//visibility:public\"])",
+            "filegroup(name = \"nvdisasm\", srcs = [\"bin/nvdisasm\", \"bin/nvdisasm.exe\"], visibility = [\"//visibility:public\"])",
+            "filegroup(name = \"nvlink\", srcs = [\"bin/nvlink\", \"bin/nvlink.exe\"], visibility = [\"//visibility:public\"])",
+            "filegroup(name = \"fatbinary\", srcs = [\"bin/fatbinary\", \"bin/fatbinary.exe\"], visibility = [\"//visibility:public\"])",
+            "filegroup(name = \"bin2c\", srcs = [\"bin/bin2c\", \"bin/bin2c.exe\"], visibility = [\"//visibility:public\"])",
+            "filegroup(name = \"ptxas\", srcs = [\"bin/ptxas\", \"bin/ptxas.exe\"], visibility = [\"//visibility:public\"])",
             "filegroup(name = \"bin\", srcs = glob([\"bin/**\", \"nvvm/bin/**\"]), visibility = [\"//visibility:public\"])",
             "filegroup(name = \"link_stub\", srcs = [\"bin/crt/link.stub\"], visibility = [\"//visibility:public\"])",
             "filegroup(name = \"feature\", srcs = [], visibility = [\"//visibility:public\"])",
@@ -791,7 +815,7 @@ cc_library(
     elif repo_name == "cuda_nvdisasm":
         lines += [
             "exports_files([\"bin/nvdisasm\", \"bin/nvdisasm.exe\"])",
-            "filegroup(name = \"nvdisasm\", srcs = [\"bin/nvdisasm\"], visibility = [\"//visibility:public\"])",
+            "filegroup(name = \"nvdisasm\", srcs = [\"bin/nvdisasm\", \"bin/nvdisasm.exe\"], visibility = [\"//visibility:public\"])",
         ]
     elif repo_name == "cuda_nvml":
         nvml_lib = _require_windows_file(repository_ctx, _windows_lib(repository_ctx, "nvml.lib"), "nvml.lib")

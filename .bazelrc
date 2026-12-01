@@ -1117,3 +1117,17 @@ common:win_cuda_clang --define=protobuf_allow_msvc=true
 common:win_cuda_clang --define=xnn_enable_avx512vnnigfni=false
 common:win_cuda_clang --define=xnn_enable_avx512vnni=false
 common:win_cuda_clang --define=xnn_enable_avx512skx=false
+
+# Portable multi-GPU release wheel profile: x86-64-v3 (AVX2 + FMA) host C++ and
+# native SASS for Turing through Blackwell plus forward-compatible PTX.
+common:win_cuda_clang_release --config=win_cuda_clang
+common:win_cuda_clang_release --repo_env=ML_WHEEL_TYPE="release"
+common:win_cuda_clang_release --repo_env=ML_WHEEL_VERSION_SUFFIX="-rc1"
+common:win_cuda_clang_release --repo_env=HERMETIC_CUDA_COMPUTE_CAPABILITIES="sm_75,sm_80,sm_86,sm_89,sm_90,compute_120"
+common:win_cuda_clang_release --copt=/clang:-march=x86-64-v3
+common:win_cuda_clang_release --copt=/clang:-mtune=generic
+common:win_cuda_clang_release --host_copt=/clang:-march=x86-64-v3
+common:win_cuda_clang_release --host_copt=/clang:-mtune=generic
+common:win_cuda_clang_release --linkopt=/DEBUG:NONE
+common:win_cuda_clang_release --host_linkopt=/DEBUG:NONE
+common:win_cuda_clang_release --copt=-nvcc_options=compress-mode=size

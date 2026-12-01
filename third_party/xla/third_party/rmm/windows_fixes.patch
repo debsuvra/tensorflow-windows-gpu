@@ -92,18 +92,20 @@ diff --git a/cpp/include/rmm/mr/device/device_memory_resource.hpp b/cpp/include/
 diff --git a/cpp/include/rmm/resource_ref.hpp b/cpp/include/rmm/resource_ref.hpp
 --- a/cpp/include/rmm/resource_ref.hpp
 +++ b/cpp/include/rmm/resource_ref.hpp
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,8 @@
   */
  #pragma once
  
++#include <cuda/version>
 +#include <rmm/aligned.hpp>
  #include <rmm/detail/cuda_memory_resource.hpp>
  #include <rmm/detail/error.hpp>
  #include <rmm/detail/export.hpp>
-@@ -27,43 +28,186 @@
+@@ -27,43 +29,212 @@
   * @file
   */
  
++#if defined(CCCL_VERSION) && CCCL_VERSION >= 3002000
 +namespace detail {
 +template <class Resource, class = void>
 +struct has_rmm_sync_default : cuda::std::false_type {};
@@ -246,34 +248,51 @@ diff --git a/cpp/include/rmm/resource_ref.hpp b/cpp/include/rmm/resource_ref.hpp
 +  friend void get_property(compat_async_resource_ref const&, Prop) noexcept {}
 +};
 +}  // namespace detail
++#endif
 +
  /**
   * @brief Alias for a `cuda::mr::resource_ref` with the property
   * `cuda::mr::device_accessible`.
   */
 -using device_resource_ref = cuda::mr::resource_ref<cuda::mr::device_accessible>;
++#if defined(CCCL_VERSION) && CCCL_VERSION >= 3002000
 +using device_resource_ref = cuda::mr::synchronous_resource_ref<cuda::mr::device_accessible>;
++#else
++using device_resource_ref = cuda::mr::resource_ref<cuda::mr::device_accessible>;
++#endif
  
  /**
   * @brief Alias for a `cuda::mr::async_resource_ref` with the property
   * `cuda::mr::device_accessible`.
   */
 -using device_async_resource_ref = cuda::mr::async_resource_ref<cuda::mr::device_accessible>;
++#if defined(CCCL_VERSION) && CCCL_VERSION >= 3002000
 +using device_async_resource_ref = detail::compat_async_resource_ref<cuda::mr::device_accessible>;
++#else
++using device_async_resource_ref = cuda::mr::async_resource_ref<cuda::mr::device_accessible>;
++#endif
  
  /**
   * @brief Alias for a `cuda::mr::resource_ref` with the property
   * `cuda::mr::host_accessible`.
   */
 -using host_resource_ref = cuda::mr::resource_ref<cuda::mr::host_accessible>;
++#if defined(CCCL_VERSION) && CCCL_VERSION >= 3002000
 +using host_resource_ref = cuda::mr::synchronous_resource_ref<cuda::mr::host_accessible>;
++#else
++using host_resource_ref = cuda::mr::resource_ref<cuda::mr::host_accessible>;
++#endif
  
  /**
   * @brief Alias for a `cuda::mr::async_resource_ref` with the property
   * `cuda::mr::host_accessible`.
   */
 -using host_async_resource_ref = cuda::mr::async_resource_ref<cuda::mr::host_accessible>;
++#if defined(CCCL_VERSION) && CCCL_VERSION >= 3002000
 +using host_async_resource_ref = detail::compat_async_resource_ref<cuda::mr::host_accessible>;
++#else
++using host_async_resource_ref = cuda::mr::async_resource_ref<cuda::mr::host_accessible>;
++#endif
  
  /**
   * @brief Alias for a `cuda::mr::resource_ref` with the properties
@@ -281,7 +300,11 @@ diff --git a/cpp/include/rmm/resource_ref.hpp b/cpp/include/rmm/resource_ref.hpp
   */
  using host_device_resource_ref =
 -  cuda::mr::resource_ref<cuda::mr::host_accessible, cuda::mr::device_accessible>;
++#if defined(CCCL_VERSION) && CCCL_VERSION >= 3002000
 +  cuda::mr::synchronous_resource_ref<cuda::mr::host_accessible, cuda::mr::device_accessible>;
++#else
++  cuda::mr::resource_ref<cuda::mr::host_accessible, cuda::mr::device_accessible>;
++#endif
  
  /**
   * @brief Alias for a `cuda::mr::async_resource_ref` with the properties
@@ -289,7 +312,11 @@ diff --git a/cpp/include/rmm/resource_ref.hpp b/cpp/include/rmm/resource_ref.hpp
   */
  using host_device_async_resource_ref =
 -  cuda::mr::async_resource_ref<cuda::mr::host_accessible, cuda::mr::device_accessible>;
++#if defined(CCCL_VERSION) && CCCL_VERSION >= 3002000
 +  detail::compat_async_resource_ref<cuda::mr::host_accessible, cuda::mr::device_accessible>;
++#else
++  cuda::mr::async_resource_ref<cuda::mr::host_accessible, cuda::mr::device_accessible>;
++#endif
  
  /**
   * @brief Convert pointer to memory resource into `device_async_resource_ref`, checking for

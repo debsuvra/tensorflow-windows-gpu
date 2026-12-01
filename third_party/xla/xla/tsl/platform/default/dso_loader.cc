@@ -32,6 +32,13 @@ limitations under the License.
 #include "tsl/platform/platform.h"
 #include "third_party/tensorrt/tensorrt_config.h"
 
+#if defined(PLATFORM_WINDOWS)
+#include <windows.h>
+#include <delayimp.h>
+#include <string.h>
+#undef ERROR
+#endif
+
 #if TENSORFLOW_USE_ROCM
 #include "rocm/rocm_config.h"
 #endif
@@ -99,6 +106,58 @@ absl::StatusOr<void*> GetWinCudaDsoHandle(
   auto legacy = GetDsoHandle(name, primary_version);
   if (legacy.ok()) return legacy;
   return tried_primary ? primary_res : legacy;
+}
+
+absl::StatusOr<void*> FindAnyWinCuptiDsoHandle() {
+  DWORD path_len = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+  if (path_len == 0) {
+    return absl::NotFoundError("PATH is empty while searching for cupti64_*.dll");
+  }
+  std::wstring path_env(path_len, L'\0');
+  DWORD got = GetEnvironmentVariableW(L"PATH", &path_env[0], path_len);
+  if (got == 0 || got >= path_len) {
+    return absl::NotFoundError("Failed reading PATH while searching for cupti64_*.dll");
+  }
+  path_env.resize(got);
+
+  size_t start = 0;
+  while (start <= path_env.size()) {
+    size_t sep = path_env.find(L';', start);
+    std::wstring dir = (sep == std::wstring::npos)
+                           ? path_env.substr(start)
+                           : path_env.substr(start, sep - start);
+    start = (sep == std::wstring::npos) ? path_env.size() + 1 : sep + 1;
+    while (!dir.empty() && (dir.front() == L' ' || dir.front() == L'"')) {
+      dir.erase(dir.begin());
+    }
+    while (!dir.empty() &&
+           (dir.back() == L' ' || dir.back() == L'"' || dir.back() == L'\\' ||
+            dir.back() == L'/')) {
+      dir.pop_back();
+    }
+    if (dir.empty()) continue;
+
+    std::wstring pattern = dir + L"\\cupti64_*.dll";
+    WIN32_FIND_DATAW fd;
+    HANDLE find_handle = FindFirstFileW(pattern.c_str(), &fd);
+    if (find_handle == INVALID_HANDLE_VALUE) continue;
+    do {
+      if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+      std::wstring full_path = dir + L"\\" + fd.cFileName;
+      HMODULE mod = LoadLibraryExW(full_path.c_str(), nullptr,
+                                   LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+      if (!mod) {
+        mod = LoadLibraryExW(full_path.c_str(), nullptr,
+                             LOAD_WITH_ALTERED_SEARCH_PATH);
+      }
+      if (mod) {
+        FindClose(find_handle);
+        return static_cast<void*>(mod);
+      }
+    } while (FindNextFileW(find_handle, &fd));
+    FindClose(find_handle);
+  }
+  return absl::NotFoundError("No cupti64_*.dll found on PATH");
 }
 #endif
 
@@ -192,11 +251,15 @@ absl::StatusOr<void*> GetCusparseDsoHandle() {
 
 absl::StatusOr<void*> GetCuptiDsoHandle() {
 #if defined(PLATFORM_WINDOWS)
-  // CUDA 13+ ships cupti64_<major>.dll (e.g., cupti64_13.dll); older Windows
-  // toolkits used date-versioned names (cupti64_<YYYY.M.P>.dll) or cupti.dll.
+  // CUDA 13.5+ ships cupti64_13.dll; CUDA 13.0-13.4 ship date-versioned names
+  // (e.g., cupti64_2025.3.0.dll). Try major-versioned names first, then scan
+  // PATH directories for any cupti64_*.dll so a wheel built against one CUDA
+  // 13.x minor version works seamlessly with any other CUDA 13.x runtime.
   auto status_or_handle =
-      GetWinCudaDsoHandle("cupti", GetCuptiVersion(), {"13", "12"});
+      GetWinCudaDsoHandle("cupti", "13", {GetCuptiVersion(), "12"});
   if (status_or_handle.ok()) return status_or_handle;
+  auto scanned_handle = FindAnyWinCuptiDsoHandle();
+  if (scanned_handle.ok()) return scanned_handle;
   return GetDsoHandle("cupti", "");
 #else
   // Load specific version of CUPTI this is built.
@@ -290,3 +353,20 @@ absl::StatusOr<void*> GetCudnnDsoHandle() {
 }  // namespace CachedDsoLoader
 }  // namespace internal
 }  // namespace tsl
+
+#if defined(PLATFORM_WINDOWS)
+namespace {
+FARPROC WINAPI WinCuptiDelayLoadHook(unsigned dliNotify, PDelayLoadInfo pdli) {
+  if (dliNotify == dliNotePreLoadLibrary && pdli != nullptr &&
+      pdli->szDll != nullptr && _strnicmp(pdli->szDll, "cupti64_", 8) == 0) {
+    auto handle_or = tsl::internal::CachedDsoLoader::GetCuptiDsoHandle();
+    if (handle_or.ok() && handle_or.value() != nullptr) {
+      return reinterpret_cast<FARPROC>(handle_or.value());
+    }
+  }
+  return nullptr;
+}
+}  // namespace
+
+extern "C" const PfnDliHook __pfnDliNotifyHook2 = WinCuptiDelayLoadHook;
+#endif

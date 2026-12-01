@@ -156,6 +156,13 @@ if collaborator_build:
       + ';platform_system=="Windows"',
   ]
 
+def _exclude_win32(req):
+  if ';' in req:
+    pkg, marker = req.split(';', 1)
+    return f'{pkg}; ({marker.strip()}) and sys_platform != "win32"'
+  return f'{req}; sys_platform != "win32"'
+
+
 # Set up extra packages, which are optional sets of other Python package deps.
 # E.g. "pip install tensorflow[and-cuda]" below installs the normal TF deps,
 # plus the CUDA libraries listed.
@@ -172,10 +179,22 @@ EXTRA_PACKAGES = {
         f'nvidia-curand{cuda_wheel_suffix}{nvidia_curand_version}',
         f'nvidia-cusolver{cuda_wheel_suffix}{nvidia_cusolver_version}',
         f'nvidia-cusparse{cuda_wheel_suffix}{nvidia_cusparse_version}',
-        f'nvidia-nccl-cu13{nvidia_nccl_version}' if cuda_major_version == '13' else f'nvidia-nccl-cu12{nvidia_nccl_version}',
+        _exclude_win32(
+            f'nvidia-nccl-cu13{nvidia_nccl_version}'
+            if cuda_major_version == '13'
+            else f'nvidia-nccl-cu12{nvidia_nccl_version}'
+        ),
         f'nvidia-nvjitlink{cuda_wheel_suffix}{nvidia_nvjitlink_version}',
-        f'nvidia-nvshmem-cu13{nvidia_nvshmem_version}' if cuda_major_version == '13' else f'nvidia-nvshmem-cu12{nvidia_nvshmem_version}',
-    ],
+        _exclude_win32(
+            f'nvidia-nvshmem-cu13{nvidia_nvshmem_version}'
+            if cuda_major_version == '13'
+            else f'nvidia-nvshmem-cu12{nvidia_nvshmem_version}'
+        ),
+    ] + (
+        [f'nvidia-nvvm{nvidia_cuda_nvcc_version}']
+        if cuda_major_version == '13'
+        else []
+    ),
     'gcs-filesystem': [
         ('tensorflow-io-gcs-filesystem>=0.23.1; '
          'sys_platform!="win32" and python_version<"3.13"'),

@@ -17,6 +17,7 @@ limitations under the License.
 
 #include <stdlib.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,9 @@ limitations under the License.
 #include <dlfcn.h>
 #include <libgen.h>
 #include <link.h>
+#elif defined(PLATFORM_WINDOWS)
+#include <windows.h>
+#undef ERROR
 #endif
 
 #if !defined(PLATFORM_GOOGLE)
@@ -91,13 +95,48 @@ std::vector<std::string> CandidateCudaRoots() {
     roots.emplace_back(cuda_home);
   }
 #if defined(PLATFORM_WINDOWS)
-  const char* cuda_path = getenv("CUDA_PATH");
-  if (cuda_path && *cuda_path) {
-    roots.emplace_back(cuda_path);
-  }
   const char* local_cuda_path = getenv("LOCAL_CUDA_PATH");
   if (local_cuda_path && *local_cuda_path) {
     roots.emplace_back(local_cuda_path);
+  }
+  {
+    static const int kModuleAnchor = 0;
+    HMODULE hmod = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(&kModuleAnchor),
+                           &hmod) &&
+        hmod != nullptr) {
+      std::wstring wpath(32768, L'\0');
+      DWORD len = GetModuleFileNameW(hmod, &wpath[0],
+                                     static_cast<DWORD>(wpath.size()));
+      if (len > 0 && len < wpath.size()) {
+        int utf8_len = WideCharToMultiByte(CP_UTF8, 0, wpath.data(),
+                                           static_cast<int>(len), nullptr, 0,
+                                           nullptr, nullptr);
+        if (utf8_len > 0) {
+          std::string lib(static_cast<size_t>(utf8_len), '\0');
+          WideCharToMultiByte(CP_UTF8, 0, wpath.data(), static_cast<int>(len),
+                              &lib[0], utf8_len, nullptr, nullptr);
+          std::replace(lib.begin(), lib.end(), '\\', '/');
+          auto dir = io::Dirname(lib);
+          std::vector<const char*> paths_to_add =
+              absl::StartsWith(TF_CUDA_VERSION, "13")
+                  ? std::vector<const char*>{"../nvidia/cu13",
+                                             "../../nvidia/cu13"}
+                  : std::vector<const char*>{"../nvidia/cuda_nvcc",
+                                             "../../nvidia/cuda_nvcc"};
+          for (const char* path : paths_to_add) {
+            roots.emplace_back(io::CleanPath(io::JoinPath(dir, path)));
+          }
+          roots.emplace_back(io::CleanPath(io::JoinPath(dir, "cuda")));
+        }
+      }
+    }
+  }
+  const char* cuda_path = getenv("CUDA_PATH");
+  if (cuda_path && *cuda_path) {
+    roots.emplace_back(cuda_path);
   }
 #endif
   std::string cuda_toolkit_path = TF_CUDA_TOOLKIT_PATH;
